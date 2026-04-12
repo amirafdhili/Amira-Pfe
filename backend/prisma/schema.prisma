@@ -1,0 +1,278 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  admin
+  teacher
+  student
+}
+
+enum AccountStatus {
+  active
+  pending
+  archived
+}
+
+enum RegistrationStatus {
+  pending
+  accepted
+  rejected
+}
+
+enum GroupStatus {
+  brouillon
+  confirme
+}
+
+enum NotificationType {
+  info
+  success
+  warning
+  error
+}
+
+enum SessionRequestStatus {
+  en_attente
+  acceptee
+  refusee
+}
+
+enum CreneauStatus {
+  disponible
+  bloque
+  reserve
+}
+
+// ─── Models ─────────────────────────────────────────────────────────────────
+
+model User {
+  id        String        @id @default(uuid())
+  name      String
+  email     String        @unique
+  password  String
+  role      UserRole
+  status    AccountStatus @default(active)
+  avatar    String?
+  phone     String?
+  bio       String?
+  niveau    String?
+  matieres  String[]      @default([])
+  resetToken       String?   @unique
+  resetTokenExpiry DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  // Relations
+  groupsAsTeacher   Group[]          @relation("TeacherGroups")
+  groupMemberships  GroupStudent[]
+  reservations      Reservation[]
+  sessionRequests   SessionRequest[]
+  evaluations       Evaluation[]
+  grades            Grade[]
+  recommendations   Recommendation[]
+  attendances       Attendance[]
+  quizAttempts      QuizAttempt[]
+}
+
+model Registration {
+  id          String             @id @default(uuid())
+  nom         String
+  prenom      String
+  email       String
+  password    String             // hashed
+  telephone   String
+  adresse     String
+  role        UserRole
+  niveauEnseigne String?
+  cvFileName     String?
+  status      RegistrationStatus @default(pending)
+  createdAt   DateTime           @default(now())
+}
+
+model Notification {
+  id           String           @id @default(uuid())
+  title        String
+  message      String
+  type         NotificationType @default(info)
+  targetRoles  UserRole[]
+  targetUserId String?
+  read         Boolean          @default(false)
+  createdAt    DateTime         @default(now())
+}
+
+model Group {
+  id          String      @id @default(uuid())
+  name        String
+  niveau      String
+  matiere     String
+  teacherId   String
+  teacherName String
+  status      GroupStatus @default(brouillon)
+  createdAt   DateTime    @default(now())
+
+  teacher      User           @relation("TeacherGroups", fields: [teacherId], references: [id])
+  students     GroupStudent[]
+  reservations Reservation[]
+}
+
+model GroupStudent {
+  id        String @id @default(uuid())
+  groupId   String
+  studentId String
+  name      String
+  email     String
+  niveau    String?
+
+  group   Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  student User  @relation(fields: [studentId], references: [id])
+
+  @@unique([groupId, studentId])
+}
+
+model Reservation {
+  id          String   @id @default(uuid())
+  teacherId   String
+  teacherName String
+  groupId     String?
+  groupName   String?
+  subject     String
+  room        String
+  date        String
+  startTime   String
+  endTime     String
+  createdAt   DateTime @default(now())
+
+  teacher User   @relation(fields: [teacherId], references: [id])
+  group   Group? @relation(fields: [groupId], references: [id])
+}
+
+model SessionRequest {
+  id          String               @id @default(uuid())
+  teacherId   String
+  teacherName String
+  groupe      String
+  date        String
+  heure       String
+  salle       String
+  status      SessionRequestStatus @default(en_attente)
+  createdAt   DateTime             @default(now())
+
+  teacher User @relation(fields: [teacherId], references: [id])
+}
+
+model Evaluation {
+  id            String   @id @default(uuid())
+  titre         String
+  matiere       String
+  type          String
+  date          String
+  participants  Int      @default(0)
+  moyenneClasse Float?
+  teacherId     String?
+  groupe        String?
+  createdAt     DateTime @default(now())
+
+  teacher User? @relation(fields: [teacherId], references: [id])
+}
+
+model Grade {
+  id        String @id @default(uuid())
+  studentId String
+  titre     String
+  type      String
+  date      String
+  note      Float
+  sur       Float  @default(20)
+
+  student User @relation(fields: [studentId], references: [id])
+}
+
+model Recommendation {
+  id          String   @id @default(uuid())
+  studentId   String
+  matiere     String
+  type        String
+  titre       String
+  description String?
+  priority    String   @default("medium")
+  done        Boolean  @default(false)
+  chapitres   String[] @default([])
+  createdAt   DateTime @default(now())
+
+  student User @relation(fields: [studentId], references: [id])
+}
+
+model Attendance {
+  id        String   @id @default(uuid())
+  studentId String
+  groupId   String
+  date      String
+  present   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  student User @relation(fields: [studentId], references: [id])
+}
+
+model Quiz {
+  id           String        @id @default(uuid())
+  subjectId    String
+  title        String
+  questions    Json          // Array of question objects
+  createdAt    DateTime      @default(now())
+  attempts     QuizAttempt[]
+}
+
+model QuizAttempt {
+  id        String   @id @default(uuid())
+  quizId    String
+  studentId String
+  answers   Json     // { questionId: selectedAnswer }
+  score     Float?
+  timeTaken Int?     // seconds
+  createdAt DateTime @default(now())
+
+  quiz    Quiz @relation(fields: [quizId], references: [id])
+  student User @relation(fields: [studentId], references: [id])
+}
+
+// ─── Salles & Créneaux ──────────────────────────────────────────────────────
+
+model Salle {
+  id        String   @id @default(uuid())
+  nom       String   @unique        // A01, A02 ... A12
+  capacite  Int      @default(30)
+  type      String   @default("standard")
+  createdAt DateTime @default(now())
+
+  creneaux Creneau[]
+}
+
+model Creneau {
+  id         String        @id @default(uuid())
+  salleId    String
+  date       String        // "2026-04-14"
+  heureDebut String        // "08:00"
+  heureFin   String        // "09:00"
+  status     CreneauStatus @default(disponible)
+
+  // When reserved
+  groupId     String?
+  teacherId   String?
+  teacherName String?
+  groupName   String?
+  subject     String?
+
+  createdAt DateTime @default(now())
+
+  salle Salle @relation(fields: [salleId], references: [id], onDelete: Cascade)
+
+  @@unique([salleId, date, heureDebut])
+}
