@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -169,9 +170,22 @@ export default function StudentsPage() {
                 filtered.map((s) => (
                   <TableRow key={s.id} className={s.status === "archive" ? "opacity-60" : ""}>
                     <TableCell>
-                      <div>
-                        <p className="font-medium text-sm">{s.name}</p>
-                        <p className="text-xs text-muted-foreground">{s.email}</p>
+                      <div className="flex items-center gap-2">
+                        {s.avatar ? (
+                          <img
+                            src={s.avatar}
+                            alt={s.name}
+                            className="h-8 w-8 rounded-full object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
+                            {s.name.split(" ").map((n) => n[0]).join("")}
+                          </div>
+                        )}
+                        <div>
+                          <p className="font-medium text-sm">{s.name}</p>
+                          <p className="text-xs text-muted-foreground">{s.email}</p>
+                        </div>
                       </div>
                     </TableCell>
                     <TableCell>

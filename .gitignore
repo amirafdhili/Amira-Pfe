@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Environment variables (contain secrets)
+.env
+.env.local
+.env.*.local
+
+# Build outputs
+dist/
+build/
+
+# Uploaded files (user data - do not commit)
+backend/uploads/avatars/*
+backend/uploads/cv/*
+backend/uploads/evaluations/*
+backend/uploads/groupe_*/
+!backend/uploads/avatars/.gitkeep
+!backend/uploads/cv/.gitkeep
+!backend/uploads/evaluations/.gitkeep
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/settings.json
+.idea/
+
+# Temp / debug files
+backend/output.txt
+fix-encoding.js
+rapport_pfe.html
+
+# PFE source folder (raw documents)
+PFE-amira/

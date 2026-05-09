@@ -9,7 +9,7 @@ router.get("/", auth, async (req, res) => {
       where: { role: "student" },
       select: {
         id: true, name: true, email: true, niveau: true,
-        matieres: true, status: true,
+        matieres: true, status: true, avatar: true,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -29,6 +29,7 @@ router.get("/", auth, async (req, res) => {
           matieres: s.matieres,
           moyenne: Math.round(moyenne * 10) / 10,
           status: s.status === "active" ? "actif" : "archive",
+          avatar: s.avatar,
         };
       })
     );

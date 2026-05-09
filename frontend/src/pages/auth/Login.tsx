@@ -62,6 +62,8 @@ export default function Login() {
         setLoginError("Votre compte est en attente de validation par l'administrateur. Vous serez notifié par email.");
       } else if (errCode === "account_archived") {
         setLoginError("Ce compte a été archivé. Veuillez contacter l'administrateur.");
+      } else if (errCode === "server_error") {
+        setLoginError("Connexion impossible au serveur. Vérifiez que le backend est démarré puis réessayez.");
       } else {
         setLoginError("Email ou mot de passe incorrect.");
       }

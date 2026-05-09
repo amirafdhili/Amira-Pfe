@@ -4,6 +4,7 @@ export interface StudentRecord {
   id: string; name: string; email: string;
   niveau: string; matieres: string[];
   moyenne: number; status: "actif" | "archive";
+  avatar?: string;
 }
 
 export const studentsService = {

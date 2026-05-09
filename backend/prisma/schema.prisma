@@ -80,6 +80,9 @@ model User {
   recommendations   Recommendation[]
   attendances       Attendance[]
   quizAttempts      QuizAttempt[]
+  coursCreated      Cours[]          @relation("CoursCreatedBy")
+  evalSubmissions   EvaluationSubmission[]
+  messages          Message[]
 }
 
 model Registration {
@@ -116,11 +119,14 @@ model Group {
   teacherId   String
   teacherName String
   status      GroupStatus @default(brouillon)
+  code        String?     @unique
   createdAt   DateTime    @default(now())
 
   teacher      User           @relation("TeacherGroups", fields: [teacherId], references: [id])
   students     GroupStudent[]
   reservations Reservation[]
+  cours        Cours[]
+  messages     Message[]
 }
 
 model GroupStudent {
@@ -169,18 +175,39 @@ model SessionRequest {
 }
 
 model Evaluation {
-  id            String   @id @default(uuid())
-  titre         String
-  matiere       String
-  type          String
-  date          String
-  participants  Int      @default(0)
-  moyenneClasse Float?
-  teacherId     String?
-  groupe        String?
-  createdAt     DateTime @default(now())
+  id               String   @id @default(uuid())
+  titre            String
+  matiere          String
+  type             String
+  date             String
+  participants     Int      @default(0)
+  moyenneClasse    Float?
+  teacherId        String?
+  groupe           String?
+  createdAt        DateTime @default(now())
+  groupeId         String?
+  fichierUrl       String?
+  timeLimitMinutes Int?     @default(60)
+  questions        Json?
+  confirmed        Boolean  @default(true)
 
-  teacher User? @relation(fields: [teacherId], references: [id])
+  teacher     User?                  @relation(fields: [teacherId], references: [id])
+  submissions EvaluationSubmission[]
+}
+
+model EvaluationSubmission {
+  id             String   @id @default(uuid())
+  evaluationId   String
+  studentId      String
+  answers        Json
+  score          Float?
+  tabSwitchCount Int      @default(0)
+  submittedAt    DateTime @default(now())
+
+  evaluation Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id])
+
+  @@unique([evaluationId, studentId])
 }
 
 model Grade {
@@ -216,6 +243,7 @@ model Attendance {
   groupId   String
   date      String
   present   Boolean  @default(true)
+  status    String   @default("present")
   createdAt DateTime @default(now())
 
   student User @relation(fields: [studentId], references: [id])
@@ -243,6 +271,23 @@ model QuizAttempt {
   student User @relation(fields: [studentId], references: [id])
 }
 
+// ─── Cours ─────────────────────────────────────────────────────────────────
+
+model Cours {
+  id          String   @id @default(uuid())
+  titre       String
+  description String?
+  chapitre    String?
+  groupeId    String
+  creePar     String
+  fichierUrl  String?
+  typeFichier String?  // 'pdf','video','image','word','pptx'
+  creeLe      DateTime @default(now())
+
+  groupe  Group @relation(fields: [groupeId], references: [id], onDelete: Cascade)
+  auteur  User  @relation("CoursCreatedBy", fields: [creePar], references: [id])
+}
+
 // ─── Salles & Créneaux ──────────────────────────────────────────────────────
 
 model Salle {
@@ -253,6 +298,19 @@ model Salle {
   createdAt DateTime @default(now())
 
   creneaux Creneau[]
+}
+
+// --- Chat Messages ----------------------------------------------------------
+
+model Message {
+  id       String   @id @default(uuid())
+  groupeId String
+  senderId String
+  content  String
+  sentAt   DateTime @default(now())
+
+  groupe Group @relation(fields: [groupeId], references: [id], onDelete: Cascade)
+  sender User  @relation(fields: [senderId], references: [id])
 }
 
 model Creneau {

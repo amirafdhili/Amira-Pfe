@@ -7,61 +7,50 @@ router.get("/", auth, async (req, res) => {
   try {
     const { teacherId } = req.query;
 
-    // Find students in teacher's validated groups
-    let studentIds = [];
+    // Get teacher's confirmed groups (or all if admin)
+    let groupIds = [];
     if (teacherId) {
       const groups = await prisma.group.findMany({
-        where: { teacherId, status: "validated" },
-        include: { students: { select: { studentId: true } } },
+        where: { teacherId, status: "confirme" },
+        select: { id: true, name: true, matiere: true },
       });
-      studentIds = [...new Set(groups.flatMap((g) => g.students.map((s) => s.studentId)))];
-    } else {
-      // Admin: all students
-      const students = await prisma.user.findMany({
-        where: { role: "student", status: "active" },
-        select: { id: true },
-      });
-      studentIds = students.map((s) => s.id);
+      groupIds = groups.map((g) => g.id);
     }
 
-    // Calculate averages and find students below threshold (10/20)
-    const alerts = [];
-    for (const sid of studentIds) {
-      const student = await prisma.user.findUnique({
-        where: { id: sid },
-        select: { id: true, name: true, niveau: true },
-      });
-      if (!student) continue;
+    // Fetch all evaluation submissions with score < 11 for those groups
+    const whereEval = teacherId ? { groupeId: { in: groupIds } } : {};
+    const evaluations = await prisma.evaluation.findMany({
+      where: whereEval,
+      select: { id: true, titre: true, groupeId: true, groupe: true },
+    });
 
-      const grades = await prisma.grade.findMany({ where: { studentId: sid } });
-      if (grades.length === 0) continue;
+    const evalIds = evaluations.map((e) => e.id);
+    const evalMap = Object.fromEntries(evaluations.map((e) => [e.id, e]));
 
-      const moyenne = grades.reduce((s, g) => s + (g.note / g.sur) * 20, 0) / grades.length;
-      if (moyenne < 10) {
-        // Find weak subjects
-        const lacunes = [];
-        const byType = {};
-        for (const g of grades) {
-          if (!byType[g.type]) byType[g.type] = [];
-          byType[g.type].push(g.note / g.sur);
-        }
-        for (const [type, scores] of Object.entries(byType)) {
-          const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
-          if (avg < 0.5) lacunes.push(type);
-        }
+    const submissions = await prisma.evaluationSubmission.findMany({
+      where: {
+        evaluationId: { in: evalIds },
+        score:        { not: null, lt: 11 },
+      },
+      include: {
+        student: { select: { id: true, name: true, email: true, niveau: true } },
+      },
+      orderBy: { submittedAt: "desc" },
+    });
 
-        alerts.push({
-          id: student.id,
-          name: student.name,
-          niveau: student.niveau || "Non défini",
-          moyenne: Math.round(moyenne * 10) / 10,
-          lacunes: lacunes.length > 0 ? lacunes : ["Niveau général faible"],
-          suggestion: lacunes.length > 0
-            ? `Séance de rattrapage recommandée en ${lacunes.join(", ")}`
-            : "Accompagnement personnalisé recommandé",
-        });
-      }
-    }
+    const alerts = submissions.map((s) => ({
+      id:            s.id,
+      studentId:     s.studentId,
+      studentName:   s.student.name,
+      studentEmail:  s.student.email,
+      niveau:        s.student.niveau || "—",
+      score:         s.score,
+      evaluationId:  s.evaluationId,
+      evaluationTitle: evalMap[s.evaluationId]?.titre ?? "—",
+      groupe:        evalMap[s.evaluationId]?.groupe ?? "—",
+      tabSwitches:   s.tabSwitchCount,
+      submittedAt:   s.submittedAt,
+    }));
 
     res.json(alerts);
   } catch (err) {

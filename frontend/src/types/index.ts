@@ -28,6 +28,7 @@ export interface ManagedUser {
   matieres?: string[];
   status: "actif" | "archive";
   createdAt: string;
+  avatar?: string;
 }
 
 export interface LoginCredentials {
@@ -110,6 +111,7 @@ export interface Group {
   teacherName: string;
   students: GroupStudent[];
   status: GroupStatus;
+  code?: string;
   createdAt: Date;
 }
 
@@ -135,6 +137,36 @@ export interface Evaluation {
   date: string;
   participants: number;
   moyenne: number;
+  groupeId?: string;
+  groupe?: string;
+  teacherId?: string;
+  moyenneClasse?: number;
+}
+
+// ─── Cours ───────────────────────────────────────────────────────────────────
+
+export interface Cours {
+  id: string;
+  titre: string;
+  description?: string;
+  chapitre?: string;
+  groupeId: string;
+  creePar: string;
+  fichierUrl?: string;
+  typeFichier?: "pdf" | "video" | "image" | "word" | "pptx" | "other";
+  creeLe: string;
+}
+
+// ─── Grades ──────────────────────────────────────────────────────────────────
+
+export interface Grade {
+  id: string;
+  studentId: string;
+  titre: string;
+  type: string;
+  date: string;
+  note: number;
+  sur: number;
 }
 
 // ─── Notifications ────────────────────────────────────────────────────────────

@@ -1,14 +1,14 @@
 ﻿import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
-  Plus, FileEdit, CheckCircle2, Users, ChevronDown, ChevronUp,
-  Search, Send, Trash2, Pencil,
+  FileEdit, CheckCircle2, Users, ChevronDown, ChevronUp,
+  Trash2, Pencil, Copy, Check, X, BookOpen,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
@@ -17,17 +17,12 @@ import {
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import { useToast } from "@/hooks/useToast";
 import { useGroups } from "@/hooks/useGroups";
 import { useAuth } from "@/hooks/useAuth";
-import { studentsService } from "@/services/students.service";
+import { groupsService } from "@/services/groups.service";
 import type { GroupStudent } from "@/types";
 
-const NIVEAUX  = ["6eme", "7eme", "8eme", "9eme", "Bac"];
-const MATIERES = ["Maths", "Physique", "Francais", "SVT", "Informatique", "Anglais"];
 
 type GroupStatus = "brouillon" | "confirme";
 
@@ -51,15 +46,35 @@ interface GroupCardProps {
     niveau: string;
     matiere: string;
     status: GroupStatus;
+    code?: string;
     students: GroupStudent[];
   };
-  onSubmit: (id: string) => void;
   onEdit: (group: GroupCardProps["group"]) => void;
   onDelete: (id: string) => void;
+  onRemoveStudent: (groupId: string, studentId: string, studentName: string) => void;
 }
 
-function GroupCard({ group, onSubmit, onEdit, onDelete }: GroupCardProps) {
+function CopyCodeChip({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      onClick={() => {
+        navigator.clipboard.writeText(code).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        });
+      }}
+      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 transition-colors text-primary font-mono text-xs font-semibold"
+    >
+      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+      {code}
+    </button>
+  );
+}
+
+function GroupCard({ group, onEdit, onDelete, onRemoveStudent }: GroupCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const navigate = useNavigate();
   const cfg = statusConfig[group.status];
   const StatusIcon = cfg.icon;
 
@@ -79,6 +94,13 @@ function GroupCard({ group, onSubmit, onEdit, onDelete }: GroupCardProps) {
           <span>{group.students.length} eleve{group.students.length !== 1 ? "s" : ""}</span>
         </div>
 
+        {group.code && (
+          <div className="flex items-center gap-2 mt-2">
+            <span className="text-xs text-muted-foreground">Code :</span>
+            <CopyCodeChip code={group.code} />
+          </div>
+        )}
+
         <div className="flex gap-2 mt-3 flex-wrap">
           <Button
             variant="ghost" size="sm"
@@ -97,11 +119,9 @@ function GroupCard({ group, onSubmit, onEdit, onDelete }: GroupCardProps) {
             <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => onDelete(group.id)}>
               <Trash2 className="w-3.5 h-3.5 mr-1" /> Supprimer
             </Button>
-            {group.status === "brouillon" && (
-              <Button size="sm" onClick={() => onSubmit(group.id)}>
-                <Send className="w-3.5 h-3.5 mr-1.5" /> Envoyer
-              </Button>
-            )}
+            <Button size="sm" variant="secondary" onClick={() => navigate(`/teacher/cours/${group.id}`)}>
+              <BookOpen className="w-3.5 h-3.5 mr-1" /> Cours
+            </Button>
           </div>
         </div>
       </CardHeader>
@@ -118,7 +138,16 @@ function GroupCard({ group, onSubmit, onEdit, onDelete }: GroupCardProps) {
                     <p className="text-sm font-medium">{s.name}</p>
                     <p className="text-xs text-muted-foreground">{s.email}</p>
                   </div>
-                  {s.niveau && <Badge variant="outline" className="text-xs">{s.niveau}</Badge>}
+                  <div className="flex items-center gap-2">
+                    {s.niveau && <Badge variant="outline" className="text-xs">{s.niveau}</Badge>}
+                    <button
+                      onClick={() => onRemoveStudent(group.id, s.id, s.name)}
+                      className="p-1 rounded hover:bg-red-50 text-red-500 hover:text-red-700 transition-colors"
+                      title="Retirer l'élève"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -131,144 +160,51 @@ function GroupCard({ group, onSubmit, onEdit, onDelete }: GroupCardProps) {
 
 interface GroupDialogProps {
   open: boolean;
-  mode: "create" | "edit";
   initial?: { id: string; name: string; niveau: string; matiere: string; students: GroupStudent[] };
   onClose: () => void;
-  onSave: (name: string, niveau: string, matiere: string, students: GroupStudent[]) => void;
+  onSave: (name: string) => void;
 }
 
-function GroupDialog({ open, mode, initial, onClose, onSave }: GroupDialogProps) {
-  const [name, setName]         = useState("");
-  const [niveau, setNiveau]     = useState("");
-  const [matiere, setMatiere]   = useState("");
-  const [search, setSearch]     = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [errors, setErrors]     = useState<Record<string, string>>({});
-  const [allStudents, setAllStudents] = useState<{ id: string; name: string; email: string }[]>([]);
+function GroupDialog({ open, initial, onClose, onSave }: GroupDialogProps) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    if (open) {
-      studentsService.getAll().then(setAllStudents).catch(console.error);
-      if (mode === "edit" && initial) {
-        setName(initial.name);
-        setNiveau(initial.niveau);
-        setMatiere(initial.matiere);
-        setSelected(initial.students.map((s) => s.id));
-      } else {
-        setName(""); setNiveau(""); setMatiere(""); setSelected([]);
-      }
-      setSearch(""); setErrors({});
+    if (open && initial) {
+      setName(initial.name);
+      setError("");
     }
-  }, [open, mode, initial]);
-
-  const filtered = allStudents.filter(
-    (s) => s.name.toLowerCase().includes(search.toLowerCase()) || s.email.toLowerCase().includes(search.toLowerCase())
-  );
-
-  const allFilteredSelected = filtered.length > 0 && filtered.every((s) => selected.includes(s.id));
-
-  const toggleAll = () => {
-    if (allFilteredSelected) {
-      setSelected((prev) => prev.filter((id) => !filtered.some((s) => s.id === id)));
-    } else {
-      setSelected((prev) => Array.from(new Set([...prev, ...filtered.map((s) => s.id)])));
-    }
-  };
-
-  const toggleStudent = (id: string) => {
-    setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
-  };
-
-  const validate = () => {
-    const errs: Record<string, string> = {};
-    if (!name.trim()) errs.name = "Obligatoire";
-    if (!niveau) errs.niveau = "Obligatoire";
-    if (!matiere) errs.matiere = "Obligatoire";
-    setErrors(errs);
-    return Object.keys(errs).length === 0;
-  };
+  }, [open, initial]);
 
   const handleSave = () => {
-    if (!validate()) return;
-    const selectedStudents = allStudents.filter((s) => selected.includes(s.id));
-    onSave(name, niveau, matiere, selectedStudents);
+    if (!name.trim()) { setError("Obligatoire"); return; }
+    onSave(name.trim());
     onClose();
   };
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{mode === "create" ? "Creer un nouveau groupe" : "Modifier le groupe"}</DialogTitle>
-          <DialogDescription>
-            {mode === "create" ? "Definissez les informations et selectionnez les eleves." : "Modifiez les informations du groupe."}
-          </DialogDescription>
+          <DialogTitle>Modifier le groupe</DialogTitle>
+          <DialogDescription>Modifiez le nom du groupe.</DialogDescription>
         </DialogHeader>
-
-        <div className="space-y-5 pt-2">
+        <div className="space-y-4 pt-2">
           <div className="space-y-1.5">
             <Label htmlFor="group-name">Nom du groupe</Label>
             <Input
-              id="group-name" placeholder="Ex : Maths - 9eme A"
+              id="group-name"
+              placeholder="Ex : Maths - 9ème A"
               value={name}
-              onChange={(e) => { setName(e.target.value); setErrors((p) => ({ ...p, name: "" })); }}
-              className={errors.name ? "border-destructive" : ""}
+              onChange={(e) => { setName(e.target.value); setError(""); }}
+              className={error ? "border-destructive" : ""}
+              autoFocus
             />
-            {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+            {error && <p className="text-xs text-destructive">{error}</p>}
           </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Niveau</Label>
-              <Select value={niveau} onValueChange={(v) => { setNiveau(v); setErrors((p) => ({ ...p, niveau: "" })); }}>
-                <SelectTrigger className={errors.niveau ? "border-destructive" : ""}><SelectValue placeholder="Choisir" /></SelectTrigger>
-                <SelectContent>{NIVEAUX.map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent>
-              </Select>
-              {errors.niveau && <p className="text-xs text-destructive">{errors.niveau}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Matiere</Label>
-              <Select value={matiere} onValueChange={(v) => { setMatiere(v); setErrors((p) => ({ ...p, matiere: "" })); }}>
-                <SelectTrigger className={errors.matiere ? "border-destructive" : ""}><SelectValue placeholder="Choisir" /></SelectTrigger>
-                <SelectContent>{MATIERES.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
-              </Select>
-              {errors.matiere && <p className="text-xs text-destructive">{errors.matiere}</p>}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>Eleves ({selected.length} selectionne{selected.length !== 1 ? "s" : ""})</Label>
-              <button type="button" className="text-xs text-primary hover:underline" onClick={toggleAll}>
-                {allFilteredSelected ? "Tout deselectionner" : "Tout selectionner"}
-              </button>
-            </div>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-              <Input placeholder="Rechercher un eleve..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8 text-sm" />
-            </div>
-            <div className="max-h-44 overflow-y-auto rounded-md border divide-y">
-              {filtered.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-4">Aucun resultat</p>
-              ) : (
-                filtered.map((s) => (
-                  <label key={s.id} className="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/50 cursor-pointer">
-                    <Checkbox checked={selected.includes(s.id)} onCheckedChange={() => toggleStudent(s.id)} />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{s.name}</p>
-                      <p className="text-xs text-muted-foreground truncate">{s.email}</p>
-                    </div>
-                  </label>
-                ))
-              )}
-            </div>
-          </div>
-
           <div className="flex gap-3 pt-1">
             <Button type="button" variant="outline" className="flex-1" onClick={onClose}>Annuler</Button>
-            <Button type="button" className="flex-1" onClick={handleSave}>
-              {mode === "create" ? <><Plus className="w-4 h-4 mr-1.5" /> Creer le groupe</> : "Enregistrer"}
-            </Button>
+            <Button type="button" className="flex-1" onClick={handleSave}>Enregistrer</Button>
           </div>
         </div>
       </DialogContent>
@@ -277,53 +213,48 @@ function GroupDialog({ open, mode, initial, onClose, onSave }: GroupDialogProps)
 }
 
 export default function TeacherGroups() {
-  const { groups, createGroup, updateGroup, submitGroup, deleteGroup } = useGroups();
+  const { groups, updateGroup, deleteGroup, refresh } = useGroups();
   const { user } = useAuth();
   const { toast } = useToast();
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [dialogMode, setDialogMode] = useState<"create" | "edit">("create");
   const [editingGroup, setEditingGroup] = useState<{ id: string; name: string; niveau: string; matiere: string; students: GroupStudent[] } | undefined>();
 
   const [activeFilter, setActiveFilter] = useState<FilterKey>("all");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{ groupId: string; studentId: string; studentName: string } | null>(null);
 
   const myGroups = groups.filter((g) => g.teacherId === user?.id);
   const filtered = activeFilter === "all" ? myGroups : myGroups.filter((g) => g.status === activeFilter);
 
-  const handleCreate = (name: string, niveau: string, matiere: string, students: GroupStudent[]) => {
-    createGroup(name, niveau, matiere, students);
-    toast({ title: "Groupe cree", description: `"${name}" a ete enregistre comme brouillon.` });
-  };
-
   const handleEdit = (group: { id: string; name: string; niveau: string; matiere: string; students: GroupStudent[] }) => {
     setEditingGroup(group);
-    setDialogMode("edit");
     setDialogOpen(true);
   };
 
-  const handleUpdate = (name: string, niveau: string, matiere: string, students: GroupStudent[]) => {
+  const handleUpdate = (name: string) => {
     if (!editingGroup) return;
-    updateGroup(editingGroup.id, { name, niveau, matiere, students });
-    toast({ title: "Groupe modifie", description: `"${name}" a ete mis a jour.` });
+    updateGroup(editingGroup.id, { name, niveau: editingGroup.niveau, matiere: editingGroup.matiere, students: editingGroup.students });
+    toast({ title: "Groupe modifié", description: `"${name}" a été mis à jour.` });
   };
 
-  const handleSubmit = (id: string) => {
-    submitGroup(id);
-    toast({ title: "Groupe confirme", description: "Le groupe a ete envoye et est maintenant confirme." });
+  const handleRemoveStudent = async () => {
+    if (!removeTarget) return;
+    try {
+      await groupsService.removeStudent(removeTarget.groupId, removeTarget.studentId);
+      toast({ title: "Élève retiré", description: `${removeTarget.studentName} a été retiré du groupe.` });
+      setRemoveTarget(null);
+      refresh();
+    } catch {
+      toast({ title: "Erreur", description: "Impossible de retirer l'élève.", variant: "destructive" });
+    }
   };
 
   const handleDeleteConfirm = () => {
     if (!deleteId) return;
     deleteGroup(deleteId);
-    toast({ title: "Groupe supprime" });
+    toast({ title: "Groupe supprimé" });
     setDeleteId(null);
-  };
-
-  const openCreate = () => {
-    setEditingGroup(undefined);
-    setDialogMode("create");
-    setDialogOpen(true);
   };
 
   const groupToDelete = deleteId ? myGroups.find((g) => g.id === deleteId) : null;
@@ -335,9 +266,6 @@ export default function TeacherGroups() {
           <h1 className="text-2xl font-bold text-foreground">Mes groupes</h1>
           <p className="text-muted-foreground text-sm">{myGroups.length} groupe{myGroups.length !== 1 ? "s" : ""}</p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus className="w-4 h-4 mr-2" /> Creer un groupe
-        </Button>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -362,18 +290,34 @@ export default function TeacherGroups() {
           </Card>
         ) : (
           filtered.map((g) => (
-            <GroupCard key={g.id} group={g} onSubmit={handleSubmit} onEdit={handleEdit} onDelete={setDeleteId} />
+            <GroupCard key={g.id} group={g} onEdit={handleEdit} onDelete={setDeleteId} onRemoveStudent={(gId, sId, sName) => setRemoveTarget({ groupId: gId, studentId: sId, studentName: sName })} />
           ))
         )}
       </div>
 
       <GroupDialog
         open={dialogOpen}
-        mode={dialogMode}
         initial={editingGroup}
         onClose={() => setDialogOpen(false)}
-        onSave={dialogMode === "create" ? handleCreate : handleUpdate}
+        onSave={handleUpdate}
       />
+
+      <AlertDialog open={!!removeTarget} onOpenChange={() => setRemoveTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Retirer l'élève ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removeTarget?.studentName} sera retiré(e) du groupe. Cette action est irréversible.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction onClick={handleRemoveStudent} className="bg-red-600 hover:bg-red-700">
+              Retirer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)}>
         <AlertDialogContent>
@@ -395,4 +339,4 @@ export default function TeacherGroups() {
       </AlertDialog>
     </div>
   );
-}
+}

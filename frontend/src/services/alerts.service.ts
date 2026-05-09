@@ -1,12 +1,20 @@
 import { api } from "./api";
 
 export interface AlertRecord {
-  id: string; name: string; niveau: string;
-  moyenne: number; lacunes: string[]; suggestion: string | null;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  niveau: string;
+  score: number;
+  evaluationTitle: string;
+  groupe: string;
+  tabSwitches: number;
+  submittedAt: string;
 }
 
 export const alertsService = {
   getForTeacher: (teacherId: string) =>
     api.get<AlertRecord[]>("/alerts?teacherId=" + teacherId),
 };
+
 

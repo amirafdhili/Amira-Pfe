@@ -1,6 +1,8 @@
 import { Bell, Check } from "lucide-react";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/useToast";
+import { teachersService } from "@/services/teachers.service";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -13,6 +15,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 export function NotificationBell() {
   const { notifications, markAsRead, markAllAsRead, unreadCount } = useNotifications();
   const { user } = useAuth();
+  const { toast } = useToast();
 
   if (!user) return null;
 
@@ -55,7 +58,53 @@ export function NotificationBell() {
             <p className="text-sm text-muted-foreground text-center py-6">Aucune notification</p>
           ) : (
             <div className="divide-y">
-              {userNotifications.map((n) => (
+              {userNotifications.map((n) => {
+                // Archived teacher login attempt: show Restore / Ignore action buttons
+                const isArchivedAlert = user.role === "admin" && n.type === "warning" && !!n.targetUserId;
+                return isArchivedAlert ? (
+                  <div
+                    key={n.id}
+                    className={`w-full text-left p-3 ${!n.read ? "bg-primary/5" : ""}`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${!n.read ? "bg-primary" : "bg-transparent"}`} />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium truncate">{n.title}</p>
+                          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${typeStyles[n.type]}`}>!</Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{n.message}</p>
+                        <p className="text-[10px] text-muted-foreground/60 mt-1">
+                          {new Date(n.createdAt).toLocaleDateString("fr-FR")} {new Date(n.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                        </p>
+                        {!n.read && (
+                          <div className="flex gap-2 mt-2">
+                            <button
+                              className="text-xs px-2.5 py-1 rounded-md bg-green-600 text-white hover:bg-green-700 transition-colors"
+                              onClick={async () => {
+                                try {
+                                  await teachersService.restore(n.targetUserId!);
+                                  markAsRead(n.id);
+                                  toast({ title: "Enseignant restauré", description: "Le compte est maintenant actif." });
+                                } catch {
+                                  toast({ title: "Erreur", description: "Restauration échouée.", variant: "destructive" });
+                                }
+                              }}
+                            >
+                              Restaurer maintenant
+                            </button>
+                            <button
+                              className="text-xs px-2.5 py-1 rounded-md border hover:bg-muted transition-colors"
+                              onClick={() => markAsRead(n.id)}
+                            >
+                              Ignorer
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
                 <button
                   key={n.id}
                   className={`w-full text-left p-3 hover:bg-muted/50 transition-colors ${!n.read ? "bg-primary/5" : ""}`}
@@ -77,7 +126,8 @@ export function NotificationBell() {
                     </div>
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
           )}
         </ScrollArea>

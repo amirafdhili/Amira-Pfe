@@ -3,7 +3,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const prisma = require("../lib/prisma");
-const { sendPasswordResetEmail } = require("../lib/email");
+const { sendPasswordResetEmail, sendArchivedLoginAttemptEmail } = require("../lib/email");
 
 // POST /api/auth/login
 router.post("/login", async (req, res) => {
@@ -22,6 +22,29 @@ router.post("/login", async (req, res) => {
       return res.status(403).json({ error: "account_pending" });
     }
     if (user.status === "archived") {
+      // Fire-and-forget: notify admin via DB notification + email
+      (async () => {
+        try {
+          const admin = await prisma.user.findFirst({ where: { role: "admin" } });
+          const attemptTime = new Date().toLocaleString("fr-FR");
+          await prisma.notification.create({
+            data: {
+              title: "Tentative de connexion — compte archivé",
+              message: `${user.name} (${user.email}) a tenté de se connecter le ${attemptTime}. Son compte est archivé.`,
+              type: "warning",
+              targetRoles: ["admin"],
+              targetUserId: user.id,
+            },
+          });
+          if (admin) {
+            const frontendUrl = process.env.FRONTEND_URL || "http://localhost:8081";
+            const restoreLink = `${frontendUrl}/admin/teachers?restore=${user.id}`;
+            sendArchivedLoginAttemptEmail(admin.email, admin.name, user.name, user.email, attemptTime, restoreLink);
+          }
+        } catch (notifyErr) {
+          console.error("Failed to notify admin of archived login attempt:", notifyErr);
+        }
+      })();
       return res.status(403).json({ error: "account_archived" });
     }
 

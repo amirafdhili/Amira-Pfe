@@ -44,6 +44,17 @@ function addDays(dateStr: string, days: number) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function isPastSlot(date: string, hourStart: string) {
+  const now = new Date();
+  const slot = new Date(`${date}T${hourStart}:00`);
+  return slot < now;
+}
+
+function displaySalleNom(nom: string) {
+  if (/^a?0*12$/i.test(nom)) return "12";
+  return nom;
+}
+
 // ─── Slot colors ────────────────────────────────────────────────────────────
 
 function slotStyle(status: string, isAdmin: boolean, isOwn?: boolean) {
@@ -62,6 +73,10 @@ function slotStyle(status: string, isAdmin: boolean, isOwn?: boolean) {
     default:
       return "bg-gray-50 border-gray-200";
   }
+}
+
+function slotStylePast() {
+  return "bg-gray-100 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-500 cursor-not-allowed opacity-80";
 }
 
 function slotLabel(status: string, isAdmin: boolean) {
@@ -101,6 +116,7 @@ export default function RoomCalendar() {
   const [groups, setGroups] = useState<TeacherGroup[]>([]);
   const [selectedGroup, setSelectedGroup] = useState("");
   const [reserving, setReserving] = useState(false);
+  const [reserveEndHour, setReserveEndHour] = useState<string>("");
 
   // ─── Fetch week data ───────────────────────────────────────────────────
 
@@ -149,7 +165,13 @@ export default function RoomCalendar() {
 
   // ─── Build grid data ──────────────────────────────────────────────────
 
-  const salles = weekData?.salles ?? [];
+  const salles = useMemo(() => {
+    const list = [...(weekData?.salles ?? [])];
+    list.sort((a, b) =>
+      a.nom.localeCompare(b.nom, "fr", { numeric: true, sensitivity: "base" })
+    );
+    return list;
+  }, [weekData?.salles]);
   const days = weekData?.days ?? [];
 
   const filteredSalles = useMemo(() => {
@@ -173,6 +195,22 @@ export default function RoomCalendar() {
       status: "disponible",
     };
   };
+
+  // Compute consecutive available end-hour options for multi-hour reservation
+  const endHourOptions = useMemo(() => {
+    if (!reserveSlot) return [];
+    const startIdx = HOURS.findIndex((h) => h.start === reserveSlot.heureDebut);
+    if (startIdx === -1) return [];
+    const options = [{ value: HOURS[startIdx].end, label: `${HOURS[startIdx].end} (1h)` }];
+    for (let i = startIdx + 1; i < HOURS.length; i++) {
+      // Stop at lunch break gap (e.g. 12:00 ≠ 13:00)
+      if (HOURS[i - 1].end !== HOURS[i].start) break;
+      const sc = getCreneau(reserveSlot.salleId, reserveSlot.date, HOURS[i].start);
+      if (sc.status !== "disponible") break;
+      options.push({ value: HOURS[i].end, label: `${HOURS[i].end} (${i - startIdx + 1}h)` });
+    }
+    return options;
+  }, [reserveSlot, creneauMap]);
 
   // ─── Admin: toggle slot ───────────────────────────────────────────────
 
@@ -248,21 +286,35 @@ export default function RoomCalendar() {
       salleNom: salle.nom,
       heureFin: hour.end,
     });
+    setReserveEndHour(hour.end);
     setSelectedGroup("");
   };
 
   const handleReserve = async () => {
-    if (!reserveSlot || !selectedGroup) return;
+    if (!reserveSlot) return;
+    if (!selectedGroup) {
+      toast({ title: "Groupe requis", description: "Veuillez sélectionner un groupe avant de confirmer.", variant: "destructive" });
+      return;
+    }
     setReserving(true);
     try {
-      await creneauxService.reserve({
-        salleId: reserveSlot.salleId,
-        date: reserveSlot.date,
-        heureDebut: reserveSlot.heureDebut,
-        heureFin: reserveSlot.heureFin,
-        groupId: selectedGroup,
-      });
-      toast({ title: "Réservé !", description: "Le créneau a été réservé avec succès. Les élèves seront notifiés." });
+      const startIdx = HOURS.findIndex((h) => h.start === reserveSlot.heureDebut);
+      const endIdx = HOURS.findIndex((h) => h.end === reserveEndHour);
+      if (startIdx === -1 || endIdx === -1) return;
+      for (let i = startIdx; i <= endIdx; i++) {
+        await creneauxService.reserve({
+          salleId: reserveSlot.salleId,
+          date: reserveSlot.date,
+          heureDebut: HOURS[i].start,
+          heureFin: HOURS[i].end,
+          groupId: selectedGroup,
+        });
+      }
+      const totalHours = endIdx - startIdx + 1;
+      const desc = totalHours > 1
+        ? `Salle ${reserveSlot.salleNom} réservée de ${reserveSlot.heureDebut} à ${reserveEndHour} (${totalHours}h). Les élèves seront notifiés.`
+        : `Le créneau a été réservé avec succès. Les élèves seront notifiés.`;
+      toast({ title: "Réservé !", description: desc });
       setReserveSlot(null);
       fetchWeek(currentMonday);
     } catch {
@@ -377,7 +429,7 @@ export default function RoomCalendar() {
           <CardContent className="p-0">
             <div className="bg-violet-50 dark:bg-violet-900/20 px-4 py-2 border-b">
               <h3 className="font-semibold text-sm text-violet-800 dark:text-violet-200">
-                🏫 Salle {salle.nom}
+                🏫 Salle {displaySalleNom(salle.nom)}
                 <span className="text-xs text-muted-foreground ml-2">({salle.capacite} places)</span>
               </h3>
             </div>
@@ -402,6 +454,7 @@ export default function RoomCalendar() {
                       </td>
                       {days.map((day) => {
                         const c = getCreneau(salle.id, day, hour.start);
+                        const isPast = isPastSlot(day, hour.start);
                         const isOwn = c.status === "reserve" && c.teacherId === user?.id;
                         const showDetails = isAdmin || isOwn;
                         return (
@@ -410,11 +463,13 @@ export default function RoomCalendar() {
                               <button
                                 type="button"
                                 onClick={() => handleSlotClick(salle, day, hour)}
-                                disabled={isPastWeek || (!isAdmin && c.status !== "disponible")}
-                                className={`w-full rounded-md border px-1.5 py-1.5 text-center transition-colors ${isPastWeek ? "opacity-60 cursor-default" : ""} ${slotStyle(c.status, isAdmin, isOwn)}`}
-                                title={showDetails && c.status === "reserve" ? `${c.teacherName} — ${c.groupName}` : slotLabel(c.status, isAdmin)}
+                                disabled={isPastWeek || isPast || (!isAdmin && c.status !== "disponible")}
+                                className={`w-full rounded-md border px-1.5 py-1.5 text-center transition-colors ${isPastWeek || isPast ? "opacity-60 cursor-default" : ""} ${isPast ? slotStylePast() : slotStyle(c.status, isAdmin, isOwn)}`}
+                                title={isPast ? "Créneau passé — indisponible" : (showDetails && c.status === "reserve" ? `${c.teacherName} — ${c.groupName}` : slotLabel(c.status, isAdmin))}
                               >
-                                {c.status === "reserve" ? (
+                                {isPast ? (
+                                  <span className="text-[10px] uppercase font-medium">Passé</span>
+                                ) : c.status === "reserve" ? (
                                   showDetails ? (
                                     <div>
                                       <div className="font-semibold truncate">{c.groupName}</div>
@@ -456,7 +511,7 @@ export default function RoomCalendar() {
           <DialogHeader>
             <DialogTitle>Réserver un créneau</DialogTitle>
             <DialogDescription>
-              Salle {reserveSlot?.salleNom} — {reserveSlot?.date && formatDate(reserveSlot.date)} de {reserveSlot?.heureDebut} à {reserveSlot?.heureFin}
+              Salle {reserveSlot?.salleNom} — {reserveSlot?.date && formatDate(reserveSlot.date)} de {reserveSlot?.heureDebut} à {reserveEndHour || reserveSlot?.heureFin}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -480,11 +535,28 @@ export default function RoomCalendar() {
                 </p>
               )}
             </div>
+            {endHourOptions.length > 1 && (
+              <div>
+                <label className="text-sm font-medium mb-1.5 block">Heure de fin</label>
+                <Select value={reserveEndHour} onValueChange={setReserveEndHour}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choisir l'heure de fin..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {endHourOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="flex gap-2 justify-end">
               <Button variant="outline" onClick={() => setReserveSlot(null)}>Annuler</Button>
               <Button
                 onClick={handleReserve}
-                disabled={!selectedGroup || reserving}
+                disabled={reserving}
                 className="bg-violet-600 hover:bg-violet-700"
               >
                 {reserving ? "Réservation..." : "Confirmer"}

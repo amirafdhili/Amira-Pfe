@@ -46,8 +46,8 @@ router.get("/", auth, async (req, res) => {
   }
 });
 
-// POST /api/registrations — public (no auth), with optional CV file upload
-router.post("/", upload.single("cv"), async (req, res) => {
+// POST /api/registrations — public (no auth)
+router.post("/", async (req, res) => {
   try {
     const { nom, prenom, email, password, telephone, adresse, role, niveauEnseigne } = req.body;
 
@@ -88,32 +88,20 @@ router.post("/", upload.single("cv"), async (req, res) => {
     }
 
     const hashed = await bcrypt.hash(password, 12);
-    const cvFileName = req.file ? req.file.filename : null;
-    const reg = await prisma.registration.create({
+    
+    // Create User directly (no more pending registration)
+    const user = await prisma.user.create({
       data: {
-        nom: nom.trim(),
-        prenom: prenom.trim(),
+        name: `${prenom.trim()} ${nom.trim()}`,
         email: emailLower,
         password: hashed,
-        telephone: (telephone ?? "").trim(),
-        adresse: (adresse ?? "").trim(),
+        phone: (telephone ?? "").trim(),
         role,
-        niveauEnseigne: niveauEnseigne ?? null,
-        cvFileName,
+        status: "active",
       },
     });
 
-    // Create notification for admin (server-side, no auth needed)
-    await prisma.notification.create({
-      data: {
-        title: "Nouvelle demande d'inscription",
-        message: `${prenom.trim()} ${nom.trim()} (${role === "teacher" ? "Enseignant" : "Élève"}) demande à rejoindre la plateforme.`,
-        type: "warning",
-        targetRoles: ["admin"],
-      },
-    });
-
-    res.status(201).json(reg);
+    res.status(201).json(user);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Erreur serveur" });

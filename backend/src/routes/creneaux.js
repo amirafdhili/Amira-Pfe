@@ -1,6 +1,7 @@
 const router = require("express").Router();
 const prisma = require("../lib/prisma");
 const auth = require("../middleware/auth");
+const { sendSessionReservedEmail } = require("../lib/email");
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -19,6 +20,26 @@ function weekDays(monday) {
     d.setDate(d.getDate() + i);
     return d.toISOString().slice(0, 10);
   });
+}
+
+function isPastSlot(date, heureDebut) {
+  const now = new Date();
+  const slot = new Date(`${date}T${heureDebut}:00`);
+  return slot < now;
+}
+
+async function ensureDefaultSalles() {
+  const existing = await prisma.salle.findMany({ orderBy: { nom: "asc" } });
+  if (existing.length > 0) return existing;
+
+  const defaults = Array.from({ length: 12 }, (_, i) => ({
+    nom: String(i + 1),
+    capacite: 30,
+    type: "standard",
+  }));
+
+  await prisma.salle.createMany({ data: defaults });
+  return prisma.salle.findMany({ orderBy: { nom: "asc" } });
 }
 
 const HOURS = [
@@ -43,7 +64,7 @@ router.get("/", auth, async (req, res) => {
     const monday = weekParam ? getMonday(weekParam) : getMonday(new Date());
     const days = weekDays(monday);
 
-    const salles = await prisma.salle.findMany({ orderBy: { nom: "asc" } });
+    const salles = await ensureDefaultSalles();
 
     // Get existing creneaux for this week
     const existing = await prisma.creneau.findMany({
@@ -103,6 +124,9 @@ router.patch("/toggle", auth, async (req, res) => {
     }
 
     const { salleId, date, heureDebut, heureFin, status } = req.body;
+    if (isPastSlot(date, heureDebut)) {
+      return res.status(400).json({ error: "Impossible de modifier un créneau passé" });
+    }
     if (!["disponible", "bloque"].includes(status)) {
       return res.status(400).json({ error: "Statut invalide" });
     }
@@ -152,6 +176,9 @@ router.post("/bulk", auth, async (req, res) => {
     for (const salleId of salleIds) {
       for (const date of dates) {
         for (const h of HOURS) {
+          if (isPastSlot(date, h.start)) {
+            continue;
+          }
           const existing = await prisma.creneau.findUnique({
             where: { salleId_date_heureDebut: { salleId, date, heureDebut: h.start } },
           });
@@ -187,6 +214,9 @@ router.post("/reserve", auth, async (req, res) => {
     }
 
     const { salleId, date, heureDebut, heureFin, groupId } = req.body;
+    if (isPastSlot(date, heureDebut)) {
+      return res.status(400).json({ error: "Impossible de réserver un créneau passé" });
+    }
 
     // Get teacher info
     const teacher = await prisma.user.findUnique({ where: { id: req.user.id } });
@@ -255,12 +285,23 @@ router.post("/reserve", auth, async (req, res) => {
     for (const student of group.students) {
       await prisma.notification.create({
         data: {
-          title: "Nouvelle séance planifiée",
-          message: `${teacher.name} a réservé une séance le ${date} de ${heureDebut} à ${heureFin} en salle ${salle?.nom ?? ""} pour le groupe ${group.name}.`,
+          title: `Séance ${date} · ${heureDebut}-${heureFin} · Salle ${salle?.nom ?? "?"}`,
+          message: `Groupe: ${group.name} | Matière: ${group.matiere} | Enseignant: ${teacher.name}`,
           type: "info",
           targetRoles: ["student"],
           targetUserId: student.studentId,
         },
+      });
+
+      // Email each student as well
+      sendSessionReservedEmail(student.email, student.name, {
+        teacherName: teacher.name,
+        groupName: group.name,
+        matiere: group.matiere,
+        date,
+        heureDebut,
+        heureFin,
+        salleNom: salle?.nom ?? "",
       });
     }
 

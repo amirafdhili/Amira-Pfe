@@ -6,7 +6,7 @@ import type { User, UserRole, AccountStatus } from "@/types";
 
 export type { UserRole, AccountStatus };
 
-export type LoginError = "invalid_credentials" | "account_pending" | "account_archived";
+export type LoginError = "invalid_credentials" | "account_pending" | "account_archived" | "server_error";
 export type LoginResult = { ok: true; user: User } | { ok: false; error: LoginError };
 
 export function useAuth() {
@@ -24,6 +24,9 @@ export function useAuth() {
       const msg = err instanceof Error ? err.message : "";
       if (msg === "account_pending") return { ok: false, error: "account_pending" };
       if (msg === "account_archived") return { ok: false, error: "account_archived" };
+      if (msg.startsWith("HTTP 5") || msg === "Failed to fetch") {
+        return { ok: false, error: "server_error" };
+      }
       return { ok: false, error: "invalid_credentials" };
     }
   }, [setUser]);

@@ -108,9 +108,17 @@ export default function AdminUsersPage() {
                   <TableRow key={u.id}>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
-                          {u.name.split(" ").map((n) => n[0]).join("")}
-                        </div>
+                        {u.avatar ? (
+                          <img
+                            src={u.avatar}
+                            alt={u.name}
+                            className="h-8 w-8 rounded-full object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
+                            {u.name.split(" ").map((n) => n[0]).join("")}
+                          </div>
+                        )}
                         <p className="font-medium text-sm">{u.name}</p>
                       </div>
                     </TableCell>

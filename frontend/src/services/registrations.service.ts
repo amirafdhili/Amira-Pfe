@@ -3,11 +3,11 @@ import type { Registration } from "@/types";
 
 export const registrationsService = {
   getAll:  ()              => api.get<Registration[]>("/registrations"),
-  create:  async (data: FormData): Promise<Registration> => {
+  create:  async (data: Record<string, string>): Promise<Registration> => {
     const res = await fetch("/api/registrations", {
       method: "POST",
-      body: data,
-      // No Content-Type header — browser sets multipart/form-data boundary automatically
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as { error?: string };

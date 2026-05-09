@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Users, BookOpen, Calendar, ClipboardList,
-  GraduationCap, BarChart3, Lightbulb, LogOut, UserPlus, Archive,
-  Brain, CheckSquare,
+  GraduationCap, BarChart3, Lightbulb, LogOut, Archive,
+  Brain, CheckSquare, Lock,
 } from "lucide-react";
 import { NavLink } from "@/components/layout/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useStudentCourses } from "@/hooks/useStudentCourses";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface NavItem {
   title: string;
@@ -31,9 +33,8 @@ const navByRole: Record<UserRole, { label: string; items: NavItem[] }> = {
       { title: "Enseignants",           url: "/admin/teachers",      icon: BookOpen        },
       { title: "Groupes",               url: "/admin/groups",        icon: GraduationCap   },
       { title: "Calendrier des salles", url: "/admin/calendar",      icon: Calendar        },
-      { title: "Évaluations",           url: "/admin/evaluations",   icon: ClipboardList   },
+      { title: "Présences",             url: "/admin/attendance",    icon: CheckSquare     },
       { title: "Statistiques",          url: "/admin/stats",         icon: BarChart3       },
-      { title: "Inscriptions",          url: "/admin/registrations", icon: UserPlus        },
     ],
   },
   teacher: {
@@ -42,8 +43,6 @@ const navByRole: Record<UserRole, { label: string; items: NavItem[] }> = {
       { title: "Tableau de bord",       url: "/teacher",              icon: LayoutDashboard },
       { title: "Mes groupes",           url: "/teacher/groups",       icon: GraduationCap   },
       { title: "Calendrier des salles", url: "/teacher/calendar",     icon: Calendar        },
-      { title: "Évaluations",           url: "/teacher/evaluations",  icon: ClipboardList   },
-      { title: "Quiz",                  url: "/teacher/quizzes",      icon: Brain           },
       { title: "Élèves en difficulté",  url: "/teacher/alerts",       icon: Lightbulb       },
       { title: "Présences",             url: "/teacher/attendance",    icon: CheckSquare     },
     ],
@@ -52,10 +51,10 @@ const navByRole: Record<UserRole, { label: string; items: NavItem[] }> = {
     label: "Espace Élève",
     items: [
       { title: "Tableau de bord",   url: "/student",                     icon: LayoutDashboard },
-      { title: "Mes évaluations",   url: "/student/evaluations",         icon: ClipboardList   },
-      { title: "Quiz",              url: "/student/quizzes",            icon: Brain           },
+      { title: "Mes groupes",       url: "/student/groups",              icon: GraduationCap   },
       { title: "Ma progression",    url: "/student/progress",            icon: BarChart3       },
       { title: "Recommandations",   url: "/student/recommendations",     icon: Lightbulb       },
+      { title: "Mes présences",      url: "/student/attendance",          icon: CheckSquare     },
     ],
   },
 
@@ -67,11 +66,23 @@ export function AppSidebar() {
   const collapsed = state === "collapsed";
   const location = useLocation();
   const navigate = useNavigate();
+  const { hasCourses } = useStudentCourses();
 
   if (!user) return null;
 
   const nav = navByRole[user.role];
   const isActive = (path: string) => location.pathname === path;
+
+  // Routes that require at least one course for students
+  const restrictedRoutes = [
+    "/student",
+    "/student/progress",
+    "/student/recommendations",
+  ];
+
+  const isRouteRestricted = (url: string) => {
+    return user.role === "student" && restrictedRoutes.includes(url) && !hasCourses;
+  };
 
   const handleLogout = () => {
     logout();
@@ -93,21 +104,46 @@ export function AppSidebar() {
           {!collapsed && <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs uppercase tracking-wider">{nav.label}</SidebarGroupLabel>}
           <SidebarGroupContent>
             <SidebarMenu>
-              {nav.items.map((item) => (
-                <SidebarMenuItem key={item.url}>
-                  <SidebarMenuButton asChild>
-                    <NavLink
-                      to={item.url}
-                      end={item.url === `/${user.role}`}
-                      className="hover:bg-sidebar-accent/50"
-                      activeClassName="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
-                    >
-                      <item.icon className="mr-2 h-4 w-4 flex-shrink-0" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              {nav.items.map((item) => {
+                const isRestricted = isRouteRestricted(item.url);
+                return (
+                  <SidebarMenuItem key={item.url}>
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <SidebarMenuButton
+                            asChild
+                            disabled={isRestricted}
+                            className={isRestricted ? "opacity-50 cursor-not-allowed" : ""}
+                          >
+                            {isRestricted ? (
+                              <div className="flex items-center gap-2 cursor-not-allowed">
+                                <Lock className="mr-2 h-4 w-4 flex-shrink-0" />
+                                {!collapsed && <span>{item.title}</span>}
+                              </div>
+                            ) : (
+                              <NavLink
+                                to={item.url}
+                                end={item.url === `/${user.role}`}
+                                className="hover:bg-sidebar-accent/50"
+                                activeClassName="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                              >
+                                <item.icon className="mr-2 h-4 w-4 flex-shrink-0" />
+                                {!collapsed && <span>{item.title}</span>}
+                              </NavLink>
+                            )}
+                          </SidebarMenuButton>
+                        </TooltipTrigger>
+                        {isRestricted && (
+                          <TooltipContent side="right">
+                            Rejoignez un cours pour accéder
+                          </TooltipContent>
+                        )}
+                      </Tooltip>
+                    </TooltipProvider>
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

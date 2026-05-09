@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useState } from "react";
-import { Users, BookOpen, GraduationCap, TrendingUp, Clock } from "lucide-react";
+import { Users, BookOpen, GraduationCap, TrendingUp } from "lucide-react";
 import { StatCard } from "@/components/shared/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,6 @@ import {
 } from "recharts";
 import { useUsers } from "@/hooks/useUsers";
 import { useGroups } from "@/hooks/useGroups";
-import { useRegistrations } from "@/hooks/useRegistrations";
 import { statsService } from "@/services/stats.service";
 
 interface OverviewStats {
@@ -17,7 +16,6 @@ interface OverviewStats {
   totalTeachers: number;
   totalGroups: number;
   validatedGroups: number;
-  pendingRegistrations: number;
   subjectAverages: { matiere: string; moyenne: number }[];
 }
 
@@ -31,7 +29,6 @@ const COLORS = [
 export default function AdminDashboard() {
   const { users }                         = useUsers();
   const { groups }                        = useGroups();
-  const { registrations, pendingCount }   = useRegistrations();
   const [overview, setOverview] = useState<OverviewStats | null>(null);
 
   useEffect(() => {
@@ -55,13 +52,7 @@ export default function AdminDashboard() {
     return Object.entries(byNiveau).map(([name, value]) => ({ name, value }));
   }, [groups]);
 
-  // Recent accepted registrations (up to 5, most recent first)
-  const recentRegs = useMemo(() => {
-    return registrations
-      .filter((r) => r.status === "accepted")
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, 5);
-  }, [registrations]);
+
 
   return (
     <div className="space-y-6">
@@ -72,11 +63,10 @@ export default function AdminDashboard() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Total Élèves"            value={activeStudents}  icon={Users}         trend="2 archivé(s)" />
-        <StatCard title="Enseignants actifs"      value={activeTeachers}  icon={BookOpen}      />
-        <StatCard title="Groupes validés"         value={validatedGroups} icon={GraduationCap} />
-        <StatCard title="Inscriptions en attente" value={pendingCount}    icon={Clock}         trend="Action requise" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <StatCard title="Total Élèves"       value={activeStudents}  icon={Users}         trend="2 archivé(s)" />
+        <StatCard title="Enseignants actifs" value={activeTeachers}  icon={BookOpen}      />
+        <StatCard title="Groupes validés"    value={validatedGroups} icon={GraduationCap} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -130,37 +120,7 @@ export default function AdminDashboard() {
         </Card>
       </div>
 
-      <Card className="border-0 shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-base font-semibold">Inscriptions récentes acceptées</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            {recentRegs.length === 0 ? (
-              <p className="text-center py-6 text-muted-foreground text-sm">
-                Aucune inscription acceptée
-              </p>
-            ) : (
-              recentRegs.map((r) => (
-                <div key={r.id} className="flex items-center justify-between py-2 border-b last:border-0">
-                  <div>
-                    <p className="font-medium text-sm text-foreground">{r.prenom} {r.nom}</p>
-                    <p className="text-xs text-muted-foreground">{r.email}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary">
-                      {r.role === "teacher" ? "Enseignant" : "Élève"}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {r.createdAt.toLocaleDateString("fr-FR")}
-                    </span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </CardContent>
-      </Card>
+
     </div>
   );
 }

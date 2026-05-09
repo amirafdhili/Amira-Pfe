@@ -9,7 +9,7 @@ router.get("/", auth, async (req, res) => {
       where: { role: { in: ["teacher", "student"] } },
       select: {
         id: true, name: true, email: true, role: true,
-        niveau: true, matieres: true, status: true, createdAt: true,
+        niveau: true, matieres: true, status: true, createdAt: true, avatar: true,
       },
       orderBy: { createdAt: "desc" },
     });

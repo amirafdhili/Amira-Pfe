@@ -96,7 +96,7 @@ async function main() {
       matiere: "Maths",
       teacherId: teacher.id,
       teacherName: teacher.name,
-      status: "validated",
+      status: "confirme",
       students: {
         create: [
           { studentId: student1.id, name: student1.name, email: student1.email, niveau: "9ème" },
@@ -113,7 +113,7 @@ async function main() {
       matiere: "Physique",
       teacherId: teacher.id,
       teacherName: teacher.name,
-      status: "validated",
+      status: "confirme",
       students: {
         create: [
           { studentId: student3.id, name: student3.name, email: student3.email, niveau: "7ème" },
